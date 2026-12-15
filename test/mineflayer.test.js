@@ -49,6 +49,15 @@ squid.testedVersions.forEach((testedVersion, i) => {
     let serv
     let entityName
 
+    function createBot (username) {
+      return mineflayer.createBot({
+        host: 'localhost',
+        port: serv.listeningPort,
+        username,
+        version: version.minecraftVersion
+      })
+    }
+
     async function onGround (bot) {
       await new Promise((resolve) => {
         const l = () => {
@@ -106,18 +115,8 @@ squid.testedVersions.forEach((testedVersion, i) => {
       await serv.waitForReady()
       console.log('[test] Server is started on', port, version.minecraftVersion)
 
-      bot = mineflayer.createBot({
-        host: 'localhost',
-        port,
-        username: 'bot',
-        version: version.minecraftVersion
-      })
-      bot2 = mineflayer.createBot({
-        host: 'localhost',
-        port,
-        username: 'bot2',
-        version: version.minecraftVersion
-      })
+      bot = createBot('bot')
+      bot2 = createBot('bot2')
 
       if (DEBUG_PACKET_IO) {
         logClientboundEvents(serv, '')
@@ -383,17 +382,50 @@ squid.testedVersions.forEach((testedVersion, i) => {
         })
       }
 
+      async function expectLoginRejected (username, reason) {
+        const joining = createBot(username)
+        let loggedIn = false
+        joining.once('login', () => { loggedIn = true })
+        const [[kickReason]] = await Promise.all([
+          onceWithTimeout(joining, 'kicked'),
+          onceWithTimeout(joining, 'end')
+        ])
+        expect(loggedIn).toBe(false)
+        expect(JSON.stringify(kickReason)).toContain(reason)
+      }
+
       it('can use /banlist, /ban, /pardon', async () => {
         bot.chat('/banlist')
         await waitMessagePromise('There are 0 total banned players')
+        const disconnected = onceWithTimeout(serv.getPlayer('bot2'), 'disconnected', 5000)
         bot.chat('/ban bot2')
         await waitMessagePromise('bot2 was banned')
+        await disconnected
+        expect(serv.getPlayer('bot2')).toBe(null)
+        await expectLoginRejected('BoT2', 'You were banned!')
         bot.chat('/banlist')
         await waitMessagePromise('There are 1 total banned players:')
-        bot.chat('/pardon bot2')
-        await waitMessagePromise('bot2 is unbanned')
+        bot.chat('/pardon BoT2')
+        await waitMessagePromise('BoT2 is unbanned')
         bot.chat('/banlist')
         await waitMessagePromise('There are 0 total banned players')
+
+        bot2 = createBot('bot2')
+        await onceWithTimeout(bot2, 'spawn')
+        const rejoined = serv.getPlayer('bot2')
+        await Promise.all([onceWithTimeout(rejoined, 'disconnected'), rejoined.banUUID('UUID ban')])
+        await expectLoginRejected('bot2', 'UUID ban')
+      })
+
+      it('rejects a duplicate login without losing the first player', async () => {
+        const original = serv.getPlayer('bot')
+        const uuid = original.uuid
+        await expectLoginRejected('bot', 'You are already connected')
+        expect(serv.players.filter(player => player.uuid === uuid)).toHaveLength(1)
+        expect(serv.uuidToPlayer[uuid]).toBe(original)
+        const reply = onceWithTimeout(bot, 'message', 5000, message => message.toString().includes('pong'))
+        bot.chat('/ping')
+        await reply
       })
     }).timeout(120 * 1000)
   }).timeout(100 * 1000)

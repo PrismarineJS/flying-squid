@@ -5,6 +5,7 @@ const convertInventorySlotId = require('../convertInventorySlotId')
 const plugins = require('./index')
 
 module.exports.server = function (serv, options) {
+  const pendingLogins = new Map()
   serv._server.on('connection', (client) => {
     client.on('error', error => serv.emit('clientError', client, error))
     client.on('state', (now) => {
@@ -24,9 +25,28 @@ module.exports.server = function (serv, options) {
       return
     }
     serv.debug?.(`[login] ${client.socket?.remoteAddress} - ${client.username} (${client.uuid}) connected`, client.version, client.protocolVersion)
+    const reject = (reason) => {
+      serv.log(`Kicking ${client.username} for '${reason}'`)
+      client.end(reason)
+    }
+    const { uuid, username } = client
+    if (serv.uuidToPlayer[uuid] || pendingLogins.has(uuid)) return reject('You are already connected')
+    const bannedPlayer = serv.bannedPlayers[uuid] || (!options['online-mode'] && serv.bannedPlayers[username.toLowerCase()])
+    if (bannedPlayer) return reject(bannedPlayer.reason)
+    const bannedIP = serv.bannedIPs[client.socket?.remoteAddress]
+    if (bannedIP) return reject(bannedIP.reason)
+
+    pendingLogins.set(uuid, client)
+    const releasePending = () => {
+      if (pendingLogins.get(uuid) === client) pendingLogins.delete(uuid)
+    }
+    client.once('end', releasePending)
     try {
       const player = serv.initEntity('player', null, serv.overworld, new Vec3(0, 0, 0))
       player._client = client
+      player.op = options['everybody-op'] === true
+      player.username = username
+      player.uuid = uuid
 
       player.profileProperties = player._client.profile ? player._client.profile.properties : []
 
@@ -37,6 +57,9 @@ module.exports.server = function (serv, options) {
       await player.login()
     } catch (err) {
       setTimeout(() => { throw err }, 0)
+    } finally {
+      releasePending()
+      client.off('end', releasePending)
     }
   })
 
@@ -55,9 +78,6 @@ module.exports.player = async function (player, serv, settings) {
   async function addPlayer () {
     player.type = 'player'
     player.crouching = false // Needs added in prismarine-entity later
-    player.op = settings['everybody-op'] // REMOVE THIS WHEN OUT OF TESTING
-    player.username = player._client.username
-    player.uuid = player._client.uuid
 
     await player.findSpawnPoint()
 
@@ -67,8 +87,8 @@ module.exports.player = async function (player, serv, settings) {
     if (!player.disconnected) {
       // it's possible player gets kicked during login process ; don't add them to the server
       serv.players.push(player)
+      serv.uuidToPlayer[player.uuid] = player
     }
-    serv.uuidToPlayer[player.uuid] = player
     player.loadedChunks = {}
   }
 
@@ -306,20 +326,8 @@ module.exports.player = async function (player, serv, settings) {
   }
 
   player.login = async () => {
-    if (serv.uuidToPlayer[player.uuid]) {
-      player.kick('You are already connected')
-      return
-    }
-    if (serv.bannedPlayers[player.uuid]) {
-      player.kick(serv.bannedPlayers[player.uuid].reason)
-      return
-    }
-    if (serv.bannedIPs[player._client.socket?.remoteAddress]) {
-      player.kick(serv.bannedIPs[player._client.socket?.remoteAddress].reason)
-      return
-    }
-
     await addPlayer()
+    if (player.disconnected) return
     const pos = player.position
     sendLogin()
     sendStatus()

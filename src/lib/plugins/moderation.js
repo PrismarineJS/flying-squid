@@ -43,7 +43,7 @@ module.exports.server = function (serv, settings) {
   }
 
   serv.banUsername = async (username, reason) => {
-    return serv.ban(username, reason)
+    return serv.ban(username.toLowerCase(), reason)
   }
 
   serv.banUUID = async (username, reason) => {
@@ -51,7 +51,7 @@ module.exports.server = function (serv, settings) {
   }
 
   serv.pardonUsername = async (username) => {
-    return pardon(username)
+    return pardon(username.toLowerCase())
   }
 
   serv.pardonUUID = async (username) => {
@@ -71,7 +71,7 @@ module.exports.server = function (serv, settings) {
     return false
   }
 
-  serv.bannedPlayers = {}
+  serv.bannedPlayers = Object.create(null)
   serv.bannedIPs = {}
 
   serv.commands.add({
