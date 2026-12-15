@@ -5,7 +5,6 @@ const { join } = require('path')
 const squid = require('flying-squid')
 const settings = require('../config/default-settings.json')
 const mineflayer = require('mineflayer')
-const minecraftProtocol = require('minecraft-protocol')
 const { Vec3 } = require('vec3')
 const { onceWithTimeout } = require('../src/lib/utils')
 const expect = require('expect').default
@@ -49,6 +48,15 @@ squid.testedVersions.forEach((testedVersion, i) => {
     let bot2
     let serv
     let entityName
+
+    function createBot (username) {
+      return mineflayer.createBot({
+        host: 'localhost',
+        port: serv.listeningPort,
+        username,
+        version: version.minecraftVersion
+      })
+    }
 
     async function onGround (bot) {
       await new Promise((resolve) => {
@@ -107,18 +115,8 @@ squid.testedVersions.forEach((testedVersion, i) => {
       await serv.waitForReady()
       console.log('[test] Server is started on', port, version.minecraftVersion)
 
-      bot = mineflayer.createBot({
-        host: 'localhost',
-        port,
-        username: 'bot',
-        version: version.minecraftVersion
-      })
-      bot2 = mineflayer.createBot({
-        host: 'localhost',
-        port,
-        username: 'bot2',
-        version: version.minecraftVersion
-      })
+      bot = createBot('bot')
+      bot2 = createBot('bot2')
 
       if (DEBUG_PACKET_IO) {
         logClientboundEvents(serv, '')
@@ -384,27 +382,16 @@ squid.testedVersions.forEach((testedVersion, i) => {
         })
       }
 
-      function connectOffline (username) {
-        return minecraftProtocol.createClient({
-          host: 'localhost',
-          port: serv.listeningPort,
-          username,
-          auth: 'offline',
-          version: version.minecraftVersion
-        })
-      }
-
-      async function expectLoginRejected (username) {
-        const client = connectOffline(username)
-        let enteredPlay = false
-        let kicked = false
-        client.on('login', () => { enteredPlay = true })
-        client.on('kick_disconnect', () => { kicked = true })
-        client.on('disconnect', () => { kicked = true })
-        client.on('error', () => {})
-        await onceWithTimeout(client, 'end', 10000)
-        expect(enteredPlay).toBe(false)
-        expect(kicked).toBe(true)
+      async function expectLoginRejected (username, reason) {
+        const joining = createBot(username)
+        let loggedIn = false
+        joining.once('login', () => { loggedIn = true })
+        const [[kickReason]] = await Promise.all([
+          onceWithTimeout(joining, 'kicked'),
+          onceWithTimeout(joining, 'end')
+        ])
+        expect(loggedIn).toBe(false)
+        expect(JSON.stringify(kickReason)).toContain(reason)
       }
 
       it('can use /banlist, /ban, /pardon', async () => {
@@ -415,33 +402,25 @@ squid.testedVersions.forEach((testedVersion, i) => {
         await waitMessagePromise('bot2 was banned')
         await disconnected
         expect(serv.getPlayer('bot2')).toBe(null)
-        await expectLoginRejected('BoT2')
+        await expectLoginRejected('BoT2', 'You were banned!')
         bot.chat('/banlist')
         await waitMessagePromise('There are 1 total banned players:')
-        bot.chat('/pardon bot2')
-        await waitMessagePromise('bot2 is unbanned')
+        bot.chat('/pardon BoT2')
+        await waitMessagePromise('BoT2 is unbanned')
         bot.chat('/banlist')
         await waitMessagePromise('There are 0 total banned players')
 
-        const newPlayer = onceWithTimeout(serv, 'newPlayer', 5000, player => player.username === 'bot2')
-        const rejoined = connectOffline('bot2')
-        rejoined.on('error', () => {})
-        const [rejoinedPlayer] = await newPlayer
-        const spawned = onceWithTimeout(rejoinedPlayer, 'spawned', 10000)
-        await Promise.all([onceWithTimeout(rejoined, 'login', 10000), spawned])
-        const uuid = rejoinedPlayer.uuid
-        const rejoinedDisconnected = onceWithTimeout(rejoinedPlayer, 'disconnected', 5000)
-        const rejoinedEnd = onceWithTimeout(rejoined, 'end', 5000)
-        rejoined.end()
-        await Promise.all([rejoinedDisconnected, rejoinedEnd])
-        await serv.ban(uuid, 'UUID ban')
-        await expectLoginRejected('bot2')
+        bot2 = createBot('bot2')
+        await onceWithTimeout(bot2, 'spawn')
+        const rejoined = serv.getPlayer('bot2')
+        await Promise.all([onceWithTimeout(rejoined, 'disconnected'), rejoined.banUUID('UUID ban')])
+        await expectLoginRejected('bot2', 'UUID ban')
       })
 
       it('rejects a duplicate login without losing the first player', async () => {
         const original = serv.getPlayer('bot')
         const uuid = original.uuid
-        await expectLoginRejected('bot')
+        await expectLoginRejected('bot', 'You are already connected')
         expect(serv.players.filter(player => player.uuid === uuid)).toHaveLength(1)
         expect(serv.uuidToPlayer[uuid]).toBe(original)
         const reply = onceWithTimeout(bot, 'message', 5000, message => message.toString().includes('pong'))

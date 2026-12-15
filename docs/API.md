@@ -292,7 +292,7 @@ All of the entities
 
 #### serv.bannedPlayers
 
-Object of banned players. UUID bans work in every mode; offline `/ban` stores a lowercase username so the ban also covers case changes. Use `serv.getUUIDFromUsername()` to look up an online player's UUID.
+Stores bans by UUID in both modes. In offline mode, `/ban` and `/pardon` use lowercase usernames. Use `serv.getUUIDFromUsername()` to look up an online player's UUID.
 
 Example player:
 ```
@@ -374,7 +374,7 @@ Fires when the server is listening.
 
 #### "newPlayer" (player)
 
-Fires when `player` login, allow external player plugins.
+Fires after the login checks pass and before player data loads. Plugins can read `player.username` and `player.uuid` at this point.
 
 #### "banned" (banner,bannedUsername,reason)
 

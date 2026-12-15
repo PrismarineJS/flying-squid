@@ -5,7 +5,7 @@ const convertInventorySlotId = require('../convertInventorySlotId')
 const plugins = require('./index')
 
 module.exports.server = function (serv, options) {
-  const pendingUUIDs = new Set()
+  const pendingLogins = new Map()
   serv._server.on('connection', (client) => {
     client.on('error', error => serv.emit('clientError', client, error))
     client.on('state', (now) => {
@@ -29,21 +29,24 @@ module.exports.server = function (serv, options) {
       serv.log(`Kicking ${client.username} for '${reason}'`)
       client.end(reason)
     }
-    if (serv.uuidToPlayer[client.uuid] || pendingUUIDs.has(client.uuid)) return reject('You are already connected')
-    const bannedPlayer = serv.bannedPlayers[client.uuid] || (!options['online-mode'] && serv.bannedPlayers[client.username.toLowerCase()])
+    const { uuid, username } = client
+    if (serv.uuidToPlayer[uuid] || pendingLogins.has(uuid)) return reject('You are already connected')
+    const bannedPlayer = serv.bannedPlayers[uuid] || (!options['online-mode'] && serv.bannedPlayers[username.toLowerCase()])
     if (bannedPlayer) return reject(bannedPlayer.reason)
     const bannedIP = serv.bannedIPs[client.socket?.remoteAddress]
     if (bannedIP) return reject(bannedIP.reason)
 
-    pendingUUIDs.add(client.uuid)
-    const releasePending = () => pendingUUIDs.delete(client.uuid)
+    pendingLogins.set(uuid, client)
+    const releasePending = () => {
+      if (pendingLogins.get(uuid) === client) pendingLogins.delete(uuid)
+    }
     client.once('end', releasePending)
     try {
       const player = serv.initEntity('player', null, serv.overworld, new Vec3(0, 0, 0))
       player._client = client
       player.op = options['everybody-op'] === true
-      player.username = client.username
-      player.uuid = client.uuid
+      player.username = username
+      player.uuid = uuid
 
       player.profileProperties = player._client.profile ? player._client.profile.properties : []
 
