@@ -292,7 +292,7 @@ All of the entities
 
 #### serv.bannedPlayers
 
-Object of players that are banned, key is their uuid. Use `serv.getUUIDFromUsername()` if you only have their username.
+Object of banned players. UUID bans work in every mode; offline `/ban` stores a lowercase username so the ban also covers case changes. Use `serv.getUUIDFromUsername()` to look up an online player's UUID.
 
 Example player:
 ```

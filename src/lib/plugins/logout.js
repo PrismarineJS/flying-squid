@@ -27,11 +27,11 @@ module.exports.player = function (player, serv, { worldFolder }) {
       if (index > -1) {
         serv.players.splice(index, 1)
       }
-      delete serv.uuidToPlayer[player.uuid]
+      if (serv.uuidToPlayer[player.uuid] === player) delete serv.uuidToPlayer[player.uuid]
       player.disconnected = true
     }
 
-    player.save()
+    if (player._playerData) player.save()
     player._client.socket?.destroy()
   })
 }
