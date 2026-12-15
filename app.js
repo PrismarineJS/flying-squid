@@ -12,18 +12,15 @@ const argv = require('yargs/yargs')(process.argv.slice(2))
     description: 'Configuration directory'
   })
   .option('offline', {
-    type: 'boolean',
-    default: 'false'
+    type: 'boolean'
   })
   .option('log', {
     description: 'Enable logging: When true create a log file in the logs folder',
-    type: 'boolean',
-    default: 'true'
+    type: 'boolean'
   })
   .option('op', {
     description: 'Useful for testing. When specified, op every player (give administrative permissions)',
-    type: 'boolean',
-    default: 'false'
+    type: 'boolean'
   })
   .argv
 
@@ -39,10 +36,10 @@ try {
   settings = {}
 }
 
-settings = Object.assign(settings, defaultSettings, settings)
-if (argv.offline) settings['online-mode'] = false
-if (argv.log) settings.logging = true
-if (argv.op) settings['everybody-op'] = true
+settings = Object.assign({}, defaultSettings, settings)
+if (argv.offline !== undefined) settings['online-mode'] = !argv.offline
+if (argv.log !== undefined) settings.logging = argv.log
+if (argv.op !== undefined) settings['everybody-op'] = argv.op
 
 module.exports = mcServer.createMCServer({
   ...settings,

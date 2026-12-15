@@ -17,6 +17,7 @@ jobs:
       with:
         node-version: 24
     - run: npm i && npm run lint
+    - run: npm run mocha_test -- test/app.test.js
   
   PrepareTestedVersions:
     runs-on: ubuntu-latest
